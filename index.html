@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>串串香 Chuan Chuan Xiang</title>
+    
+    <!-- 1. 错误捕捉脚本 -->
+    <script>
+        window.onerror = function(msg, url, line, col, error) {
+            var debugBox = document.getElementById('debug-console');
+            if (debugBox) {
+                debugBox.style.display = 'block';
+                debugBox.innerHTML += "Error: " + msg + "<br>";
+            }
+        };
+    </script>
+
+    <!-- 2. 使用全球通用 CDN (Cloudflare/Official) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/vue/3.3.4/vue.global.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- 3. 字体 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+
+    <style>
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            background-color: #F9FAFB; 
+        }
+        
+        .font-calligraphy { font-family: 'Ma Shan Zheng', cursive; }
+        .active-tab { background-color: white; border-left: 4px solid #EF4444; color: #EF4444; font-weight: bold; }
+        .sidebar-item { padding: 15px 10px; font-size: 14px; color: #666; background: #F3F4F6; cursor: pointer; }
+        .quantity-input { text-align: center; border: 1px solid #ddd; width: 40px; height: 30px; margin: 0 5px; border-radius: 4px; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        input[type="checkbox"] { transform: scale(1.5); cursor: pointer; accent-color: #10B981; }
+        .staff-nav-active { background-color: #EF4444; color: white; }
+        .modal-enter-active, .modal-leave-active { transition: opacity 0.3s ease; }
+        .modal-enter-from, .modal-leave-to { opacity: 0; }
+
+        /* 加载层样式 */
+        #loading-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #fff; z-index: 9999; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3; border-top: 4px solid #EF4444; border-radius: 50%;
+            width: 40px; height: 40px; animation: spin 1s linear infinite; margin-bottom: 10px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* 调试框样式 */
+        #debug-console {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; background: rgba(255,0,0,0.9);
+            color: white; padding: 10px; font-size: 12px; z-index: 10000; word-wrap: break-word;
+        }
+    </style>
+</head>
+<body>
+
+<!-- 调试信息框 -->
+<div id="debug-console"></div>
+
+<!-- 加载动画 -->
+<div id="loading-screen">
+    <div class="spinner"></div>
+    <div style="color:#666;">Loading System...<br>正在加载...</div>
+</div>
+
+<div id="app" class="h-screen flex flex-col overflow-hidden max-w-md mx-auto bg-white shadow-xl relative" style="display: none;">
+
+    <!-- ================= 顶部导航栏 ================= -->
+    <header class="bg-white border-b p-3 flex justify-between items-center shadow-sm z-10 shrink-0">
+        <div>
+            <!-- 店名使用行书字体 -->
+            <h1 class="text-2xl text-red-600 font-calligraphy tracking-wider">{{ t('shopName') }}</h1>
+            <p v-if="currentView === 'menu'" class="text-xs text-gray-500 mt-1">
+                <i class="fas fa-exclamation-circle text-red-500"></i> {{ t('wasteWarning') }}
+            </p>
+        </div>
+        <button @click="switchLang" class="bg-gray-100 px-3 py-1 rounded text-sm font-medium border border-gray-300">
+            {{ lang.toUpperCase() }}
+        </button>
+    </header>
+
+    <!-- ================= 1. 顾客端：桌号与模式选择 ================= -->
+    <div v-if="currentView === 'setup'" class="flex-1 p-6 flex flex-col justify-center space-y-6 overflow-y-auto">
+        <div class="text-center">
+            <h2 class="text-2xl font-bold mb-2">{{ t('welcome') }}</h2>
+            <p class="text-gray-500">{{ t('selectInfo') }}</p>
+        </div>
+
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ t('tableNum') }}</label>
+            <select v-model="session.tableId" class="w-full border p-3 rounded-lg text-lg bg-white">
+                <option value="" disabled selected>-</option>
+                <option v-for="n in 20" :key="n" :value="n">{{ t('table') }} {{ n }}</option>
+            </select>
+        </div>
+
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">{{ t('mode') }}</label>
+            <div class="grid grid-cols-2 gap-4">
+                <button 
+                    @click="session.mode = 'buffet'"
+                    :class="session.mode === 'buffet' ? 'bg-red-500 text-white ring-2 ring-red-300' : 'bg-white border text-gray-700'"
+                    class="p-4 rounded-xl flex flex-col items-center justify-center h-24 shadow-sm transition-all">
+                    <i class="fas fa-utensils mb-2 text-xl"></i>
+                    <span class="font-bold">{{ t('buffet') }}</span>
+                </button>
+                <button 
+                    @click="session.mode = 'alacarte'"
+                    :class="session.mode === 'alacarte' ? 'bg-red-500 text-white ring-2 ring-red-300' : 'bg-white border text-gray-700'"
+                    class="p-4 rounded-xl flex flex-col items-center justify-center h-24 shadow-sm transition-all">
+                    <i class="fas fa-receipt mb-2 text-xl"></i>
+                    <span class="font-bold">{{ t('alacarte') }}</span>
+                </button>
+            </div>
+        </div>
+
+        <button 
+            @click="enterOrdering" 
+            :disabled="!session.tableId || !session.mode"
+            :class="(!session.tableId || !session.mode) ? 'bg-gray-300' : 'bg-red-600'"
+            class="w-full py-4 text-white rounded-lg font-bold text-lg mt-4 shadow-lg">
+            {{ t('startOrdering') }}
+        </button>
+    </div>
+
+    <!-- ================= 2. 顾客端：点餐主界面 ================= -->
+    <div v-else-if="currentView === 'menu'" class="flex-1 flex overflow-hidden">
+        <div class="w-1/4 bg-gray-100 overflow-y-auto no-scrollbar shrink-0">
+            <div 
+                v-for="(cat, index) in categories" 
+                :key="index"
+                @click="activeCategory = cat.id"
+                :class="['sidebar-item', activeCategory === cat.id ? 'active-tab' : '']">
+                {{ cat.name[lang] }}
+            </div>
+        </div>
+
+        <div class="w-3/4 bg-white overflow-y-auto p-3 pb-24">
+            <div v-for="item in filteredItems" :key="item.id" class="flex mb-4 border-b pb-4">
+                <div class="flex-1">
+                    <h3 class="font-bold text-gray-800">{{ item.name[lang] }}</h3>
+                    <p class="text-sm text-gray-500 mt-1">
+                        <span v-if="getItemPrice(item) === 0" class="text-green-600 font-bold">{{ t('free') }}</span>
+                        <span v-else class="text-red-600 font-bold">฿{{ getItemPrice(item) }}</span>
+                    </p>
+                    <p v-if="item.variants" class="text-xs text-gray-400 mt-1">
+                        {{ t('clickToAddSize') }}
+                    </p>
+                </div>
+
+                <div class="flex flex-col items-end justify-center ml-2">
+                    <div class="flex items-center mt-2">
+                        <!-- 逻辑：如果有规格，显示+号（可能带计数徽标）；如果没有规格，显示 - 数量 + -->
+                        
+                        <!-- 场景1：无规格，且购物车有数量 -->
+                        <div v-if="!item.variants && getItemTotalQty(item) > 0" class="flex items-center">
+                            <button @click="decreaseSimpleItem(item)" class="w-8 h-8 rounded-full bg-gray-200 text-gray-700 flex items-center justify-center font-bold active:scale-95 transition-transform">
+                                <i class="fas fa-minus"></i>
+                            </button>
+                            <span class="mx-3 font-bold text-gray-800 w-4 text-center">{{ getItemTotalQty(item) }}</span>
+                            <button @click="handleAddItem(item)" class="w-8 h-8 rounded-full bg-red-500 text-white flex items-center justify-center font-bold shadow-sm active:scale-95 transition-transform">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+
+                        <!-- 场景2：有规格，且购物车有数量 -->
+                        <div v-else-if="item.variants && getItemTotalQty(item) > 0" class="flex items-center relative">
+                            <!-- 数量徽标 -->
+                            <span class="bg-yellow-400 text-xs font-bold px-2 py-1 rounded-full mr-2 shadow-sm">x{{ getItemTotalQty(item) }}</span>
+                            <button @click="handleAddItem(item)" class="w-8 h-8 rounded-full bg-red-500 text-white flex items-center justify-center font-bold shadow-sm active:scale-95 transition-transform">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+
+                        <!-- 场景3：购物车无数量 (默认显示加号) -->
+                        <button v-else @click="handleAddItem(item)" class="w-8 h-8 rounded-full bg-red-500 text-white flex items-center justify-center font-bold shadow-sm active:scale-95 transition-transform">
+                            <i class="fas fa-plus"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 规格选择弹窗 ================= -->
+    <transition name="modal">
+        <div v-if="showVariantModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+            <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm p-6">
+                <h3 class="text-xl font-bold mb-4 text-center">{{ selectedItemForVariant?.name[lang] }}</h3>
+                <p class="text-gray-500 text-center mb-6 text-sm">{{ t('selectSize') }}</p>
+                
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <button 
+                        @click="tempVariantSize = 'small'"
+                        :class="tempVariantSize === 'small' ? 'bg-red-600 text-white border-red-600 font-bold ring-2 ring-red-200' : 'bg-white text-gray-600 border-gray-300'"
+                        class="py-3 px-4 rounded-lg border text-lg transition-all">
+                        {{ t('small') }}
+                    </button>
+                    <button 
+                        @click="tempVariantSize = 'large'"
+                        :class="tempVariantSize === 'large' ? 'bg-red-600 text-white border-red-600 font-bold ring-2 ring-red-200' : 'bg-white text-gray-600 border-gray-300'"
+                        class="py-3 px-4 rounded-lg border text-lg transition-all">
+                        {{ t('large') }}
+                    </button>
+                </div>
+
+                <div class="flex gap-3">
+                    <button @click="showVariantModal = false" class="flex-1 py-3 border border-gray-300 rounded-lg text-gray-600 font-bold">{{ t('cancel') }}</button>
+                    <button @click="confirmVariantAdd" class="flex-1 py-3 bg-red-600 text-white rounded-lg font-bold shadow-lg">{{ t('confirm') }}</button>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <!-- ================= 底部状态栏 ================= -->
+    <div v-if="currentView === 'menu'" class="absolute bottom-0 w-full bg-white border-t shadow-lg p-3 z-20">
+        <div class="flex justify-between items-center">
+            <div class="flex items-center" @click="showCartModal = true">
+                <div class="relative">
+                    <div class="bg-red-500 text-white p-3 rounded-full shadow-lg">
+                        <i class="fas fa-shopping-cart text-xl"></i>
+                    </div>
+                    <span v-if="cartTotalQty > 0" class="absolute -top-1 -right-1 bg-yellow-400 text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full">
+                        {{ cartTotalQty }}
+                    </span>
+                </div>
+                <div class="ml-3">
+                    <p class="text-lg font-bold text-red-600">฿{{ cartTotalPrice }}</p>
+                    <p class="text-xs text-gray-500">{{ t('table') }} {{ session.tableId }} | {{ session.mode === 'buffet' ? t('buffet') : t('alacarte') }}</p>
+                </div>
+            </div>
+            <button 
+                @click="showCartModal = true"
+                class="bg-gray-800 text-white px-6 py-3 rounded-lg font-bold">
+                {{ t('viewCart') }}
+            </button>
+        </div>
+    </div>
+
+    <!-- ================= 购物车弹窗 ================= -->
+    <div v-if="showCartModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex flex-col justify-end">
+        <div class="bg-white rounded-t-2xl p-4 max-h-[80vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                <h3 class="font-bold text-lg">{{ t('cartTitle') }}</h3>
+                <button @click="showCartModal = false" class="text-gray-500"><i class="fas fa-times"></i></button>
+            </div>
+            
+            <div class="overflow-y-auto flex-1 mb-4">
+                <div v-if="cart.length === 0" class="text-center py-8 text-gray-400">
+                    {{ t('emptyCart') }}
+                </div>
+                <div v-for="(item, idx) in cart" :key="idx" class="flex justify-between items-center mb-3">
+                    <div class="flex-1">
+                        <div class="text-sm font-bold">{{ item.name[lang] }}</div>
+                        <div class="text-xs text-gray-500">
+                            <span v-if="item.variant">{{ t(item.variant) }} </span>
+                            ฿{{ item.price }} x {{ item.qty }}
+                        </div>
+                    </div>
+                    <div class="flex items-center">
+                        <button @click="updateCartItemQty(idx, -1)" class="w-6 h-6 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center">-</button>
+                        <span class="mx-2 w-6 text-center text-sm">{{ item.qty }}</span>
+                        <button @click="updateCartItemQty(idx, 1)" class="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center">+</button>
+                    </div>
+                    <div class="ml-4 w-16 text-right font-bold text-sm">
+                        ฿{{ item.price * item.qty }}
+                    </div>
+                </div>
+            </div>
+
+            <div v-if="historyOrders.length > 0" class="border-t pt-2 mb-2">
+                <div class="text-xs text-gray-500 mb-1" @click="showHistory = !showHistory">
+                    {{ t('historyOrders') }} ({{ historyOrders.length }}) <i :class="showHistory ? 'fa-chevron-up' : 'fa-chevron-down'" class="fas"></i>
+                </div>
+                <div v-if="showHistory" class="bg-gray-50 p-2 rounded text-xs max-h-32 overflow-y-auto">
+                    <div v-for="order in historyOrders" class="flex justify-between mb-1 border-b border-gray-200 pb-1">
+                        <span>{{ order.name[lang] }} x{{ order.qty }}</span>
+                        <span class="text-gray-400">{{ order.time }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-center border-t pt-4">
+                <div class="text-xl font-bold text-red-600">Total: ฿{{ cartTotalPrice }}</div>
+                <button 
+                    @click="submitOrder"
+                    :disabled="cart.length === 0"
+                    :class="cart.length === 0 ? 'bg-gray-300' : 'bg-red-600'"
+                    class="text-white px-8 py-3 rounded-lg font-bold shadow-md">
+                    {{ t('submit') }}
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 店员端 ================= -->
+    <div v-if="currentView === 'staff'" class="flex-1 flex flex-col bg-gray-100 overflow-hidden">
+        <div class="bg-white p-3 shadow-sm flex justify-between items-center shrink-0 z-10 border-b">
+            <h2 class="font-bold text-lg"><i class="fas fa-user-cog"></i> {{ t('staffView') }}</h2>
+            <div class="flex gap-3">
+                <button @click="loadData" class="text-xs bg-blue-50 text-blue-600 px-2 py-1 rounded border border-blue-200">
+                    <i class="fas fa-sync-alt"></i> Refresh
+                </button>
+                <button @click="resetSystem" class="text-xs text-red-500 underline">Reset All</button>
+            </div>
+        </div>
+
+        <div class="flex flex-1 overflow-hidden">
+            <div class="w-20 bg-gray-800 text-gray-300 flex flex-col items-center py-4 shrink-0">
+                <div @click="staffTab = 'tables'" :class="staffTab === 'tables' ? 'staff-nav-active' : 'hover:text-white'" class="w-16 h-16 rounded-xl flex flex-col items-center justify-center cursor-pointer mb-4 transition-colors">
+                    <i class="fas fa-th-large text-xl mb-1"></i>
+                    <span class="text-xs">{{ t('table') }}</span>
+                </div>
+                <div @click="staffTab = 'kitchen'" :class="staffTab === 'kitchen' ? 'staff-nav-active' : 'hover:text-white'" class="w-16 h-16 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-colors">
+                    <i class="fas fa-fire text-xl mb-1"></i>
+                    <span class="text-xs text-center">Kitchen<br>Stats</span>
+                </div>
+            </div>
+
+            <div class="flex-1 bg-gray-50 p-3 overflow-y-auto">
+                <!-- 桌台视图 -->
+                <div v-if="staffTab === 'tables'">
+                    <div v-if="!staffSelectedTable" class="grid grid-cols-3 gap-3">
+                        <div v-for="n in 20" :key="n" @click="openTableDetail(n)" :class="getTableStatusColor(n)" class="aspect-square rounded-lg flex flex-col items-center justify-center cursor-pointer shadow-sm border border-gray-200 bg-white relative">
+                            <span class="font-bold text-2xl">{{ n }}</span>
+                            <span class="text-xs mt-1">{{ getTableTotal(n) > 0 ? '฿'+getTableTotal(n) : t('empty') }}</span>
+                            <span v-if="getTableTotal(n)>0" class="absolute top-2 right-2 w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                            <span v-if="getTableTotal(n)>0" class="text-[10px] text-green-700 bg-green-50 px-1 rounded mt-1 border border-green-200">{{ t('dining') }}</span>
+                        </div>
+                    </div>
+
+                    <div v-else class="bg-white rounded-lg shadow h-full flex flex-col">
+                        <div class="flex justify-between items-center p-3 border-b">
+                            <h3 class="font-bold text-xl">{{ t('table') }} {{ staffSelectedTable }}</h3>
+                            <button @click="staffSelectedTable = null" class="bg-gray-200 px-3 py-1 rounded text-sm hover:bg-gray-300">{{ t('back') }}</button>
+                        </div>
+                        <div v-if="getTableOrders(staffSelectedTable).length === 0" class="text-gray-400 text-center py-10">No active orders</div>
+                        <div v-else class="flex-1 overflow-y-auto p-3">
+                            <div v-for="(group, time) in getGroupedOrders(staffSelectedTable)" :key="time" class="mb-4 border border-blue-200 rounded-lg overflow-hidden shadow-sm">
+                                <div class="bg-blue-50 p-2 font-bold text-sm text-blue-800 flex justify-between items-center">
+                                    <span><i class="far fa-clock"></i> {{ time }}</span>
+                                </div>
+                                <div v-for="(orderItem, idx) in group" :key="orderItem._uid" class="flex justify-between items-center p-3 border-b border-gray-100 last:border-0 hover:bg-gray-50 bg-white">
+                                    <div class="mr-3">
+                                        <input type="checkbox" v-model="orderItem.completed" @change="saveOrders" class="w-5 h-5 text-green-600 rounded">
+                                    </div>
+                                    <div class="flex-1" :class="orderItem.completed ? 'opacity-40 line-through text-gray-500' : ''">
+                                        <div class="font-bold">{{ orderItem.name[lang] }}</div>
+                                        <div class="text-xs text-gray-500">{{ orderItem.variant ? t(orderItem.variant) : '' }} (฿{{ orderItem.price }})</div>
+                                    </div>
+                                    <div class="flex items-center">
+                                        <span class="mx-2 font-bold text-lg" :class="orderItem.completed ? 'text-gray-300' : 'text-gray-800'">x {{ orderItem.qty }}</span>
+                                        <button @click="staffDeleteSingleItem(staffSelectedTable, orderItem._uid)" class="ml-3 text-red-500 bg-red-50 w-8 h-8 rounded-full hover:bg-red-100 transition flex items-center justify-center"><i class="fas fa-trash-alt text-sm"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="p-3 border-t bg-gray-50 flex justify-between items-center shrink-0">
+                            <div class="font-bold text-lg">Total: ฿{{ getTableTotal(staffSelectedTable) }}</div>
+                            <button @click="clearTable(staffSelectedTable)" class="bg-green-600 text-white px-4 py-2 rounded shadow hover:bg-green-700">{{ t('checkout') }}</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 后厨统计 -->
+                <div v-if="staffTab === 'kitchen'">
+                    <div class="bg-white rounded-lg shadow p-4">
+                        <div class="flex justify-between items-center mb-4 border-b pb-2">
+                            <h3 class="font-bold text-xl flex items-center"><i class="fas fa-fire text-red-500 mr-2"></i> Kitchen</h3>
+                            <button @click="loadData" class="text-sm bg-blue-100 text-blue-700 px-3 py-1 rounded"><i class="fas fa-sync-alt"></i> Refresh</button>
+                        </div>
+                        <p class="text-xs text-gray-500 mb-2">Only showing pending (unchecked) items</p>
+                        <div v-if="Object.keys(kitchenStats).length === 0" class="text-center py-10 text-gray-400">No pending items.</div>
+                        <div v-else>
+                            <div v-for="(stat, key) in kitchenStats" :key="key" class="py-3 border-b border-dashed last:border-0">
+                                <div class="flex justify-between items-center">
+                                    <div>
+                                        <div class="font-bold text-lg text-gray-800">{{ stat.name[lang] }}</div>
+                                        <div v-if="stat.variant" class="text-sm text-red-500 font-bold bg-red-50 inline-block px-1 rounded">{{ t(stat.variant) }}</div>
+                                    </div>
+                                    <div class="font-bold text-2xl text-red-600">x {{ stat.totalQty }}</div>
+                                </div>
+                                <div class="mt-1 text-xs text-gray-500 bg-gray-50 p-1 rounded">
+                                    <span v-for="(qty, tid) in stat.tableBreakdown" :key="tid" class="mr-2 inline-block"><span class="font-bold text-gray-700">T{{ tid }}:</span> {{ qty }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const { createApp, reactive, computed, ref, onMounted, onUnmounted } = Vue;
+
+const MENU_DATA = [
+    { id: 101, category: 'cold', name: { cn: '凉拌菠菜', th: 'ยำผักโขม', en: 'Spinach Salad' }, variants: [{size:'small', price:39}, {size:'large', price:79}] },
+    { id: 102, category: 'cold', name: { cn: '麻辣贡菜', th: 'ยำผักกงไฉ่หม่าล่า', en: 'Spicy Gongcai' }, variants: [{size:'small', price:39}, {size:'large', price:79}] },
+    { id: 103, category: 'cold', name: { cn: '麻酱面藕', th: 'รากบัวซอสงา', en: 'Lotus Root w/ Sesame' }, variants: [{size:'small', price:39}, {size:'large', price:79}] },
+    { id: 104, category: 'cold', name: { cn: '凉拌腐竹', th: 'ยำฟองเต้าหู้', en: 'Tofu Skin Salad' }, variants: [{size:'small', price:39}, {size:'large', price:79}] },
+    { id: 105, category: 'cold', name: { cn: '凉拌海带丝', th: 'ยำสาหร่ายเส้น', en: 'Kelp Salad' }, variants: [{size:'small', price:39}, {size:'large', price:69}] },
+    { id: 106, category: 'cold', name: { cn: '拍黄瓜', th: 'ยำแตงกวา', en: 'Cucumber Salad' }, variants: [{size:'small', price:39}, {size:'large', price:69}] },
+    { id: 107, category: 'cold', name: { cn: '凉拌海蜇', th: 'ยำแมงกะพรุน', en: 'Jellyfish Salad' }, variants: [{size:'small', price:39}, {size:'large', price:69}] },
+    { id: 108, category: 'cold', name: { cn: '凉拌白菜', th: 'ยำผักกาดขาว', en: 'Cabbage Salad' }, variants: [{size:'small', price:39}, {size:'large', price:69}] },
+    { id: 201, category: 'bbq', name: { cn: '鸡肉', th: 'ไก่', en: 'Chicken' }, price: 15 },
+    { id: 202, category: 'bbq', name: { cn: '鸡爪', th: 'ตีนไก่', en: 'Chicken Feet' }, price: 15 },
+    { id: 203, category: 'bbq', name: { cn: '猪肉', th: 'หมู', en: 'Pork' }, price: 15 },
+    { id: 204, category: 'bbq', name: { cn: '香肠', th: 'ไส้กรอก', en: 'Sausage' }, price: 18 },
+    { id: 205, category: 'bbq', name: { cn: '牛肉', th: 'เนื้อวัว', en: 'Beef' }, price: 18 },
+    { id: 206, category: 'bbq', name: { cn: '虾', th: 'กุ้ง', en: 'Shrimp' }, price: 20, isSpecial: true },
+    { id: 207, category: 'bbq', name: { cn: '羊肉', th: 'เนื้อแกะ', en: 'Mutton' }, price: 25, isSpecial: true },
+    { id: 208, category: 'bbq', name: { cn: '豆皮', th: 'แผ่นเต้าหู้', en: 'Bean Curd' }, price: 8 },
+    { id: 209, category: 'bbq', name: { cn: '杏鲍菇', th: 'เห็ดออรินจิ', en: 'King Oyster Mushroom' }, price: 13 },
+    { id: 210, category: 'bbq', name: { cn: '韭菜', th: 'กุยช่าย', en: 'Chives' }, price: 13 },
+    { id: 211, category: 'bbq', name: { cn: '烤大蒜', th: 'กระเทียมย่าง', en: 'Grilled Garlic' }, price: 13 },
+    { id: 212, category: 'bbq', name: { cn: '金针菇', th: 'เห็ดเข็มทอง', en: 'Enoki Mushroom' }, price: 15 },
+    { id: 213, category: 'bbq', name: { cn: '土豆片', th: 'มันฝรั่งแผ่น', en: 'Potato Slices' }, price: 15 },
+    { id: 214, category: 'bbq', name: { cn: '烤馒头', th: 'หมั่นโถวย่าง', en: 'Grilled Mantou' }, price: 20 },
+    { id: 215, category: 'bbq', name: { cn: '四季豆', th: 'ถั่วแขก', en: 'String Beans' }, price: 25 },
+    { id: 216, category: 'bbq', name: { cn: '玉米粒', th: 'ข้าวโพด', en: 'Corn' }, price: 25 },
+    { id: 217, category: 'bbq', name: { cn: '西兰花拼菜花', th: 'บลอกโคลี+ดอกกะหล่ำ', en: 'Broccoli & Cauliflower' }, price: 25 },
+    { id: 218, category: 'bbq', name: { cn: '多春鱼', th: 'ปลาชิชาโมะ', en: 'Shishamo Fish' }, price: 25 },
+    { id: 301, category: 'stirfry', name: { cn: '蒜蓉粉丝虾', th: 'กุ้งอบวุ้นเส้นกระเทียม', en: 'Garlic Shrimp Vermicelli' }, price: 79 },
+    { id: 302, category: 'stirfry', name: { cn: '蒜蓉金针菇', th: 'เห็ดเข็มทองผัดกระเทียม', en: 'Garlic Enoki' }, price: 59 },
+    { id: 303, category: 'stirfry', name: { cn: '白灼秋葵', th: 'กระเจี๊ยบลวก', en: 'Boiled Okra' }, price: 59 },
+    { id: 304, category: 'stirfry', name: { cn: '拌皮蛋', th: 'ยำไข่เยี่ยวม้า', en: 'Preserved Egg Salad' }, price: 59 },
+    { id: 305, category: 'stirfry', name: { cn: '蒜蓉茄子', th: 'มะเขือยาวผัดกระเทียม', en: 'Garlic Eggplant' }, price: 59 },
+    { id: 401, category: 'main', name: { cn: '卷饼', th: 'โรตีม้วน', en: 'Burrito' }, price: 59 },
+    { id: 402, category: 'main', name: { cn: '饼皮', th: 'แผ่นแป้ง', en: 'Wrapper/Pancake' }, price: 25, isSpecial: true },
+    { id: 403, category: 'main', name: { cn: '冷面', th: 'บะหมี่เย็น', en: 'Cold Noodles' }, price: 79 },
+    { id: 404, category: 'main', name: { cn: '韩式炒面', th: 'ผัดหมี่เกาหลี', en: 'Fried Noodles' }, price: 59 },
+    { id: 405, category: 'main', name: { cn: '炸蘑菇', th: 'เห็ดทอด', en: 'Fried Mushroom' }, price: 59 },
+    { id: 406, category: 'main', name: { cn: '炸鸡肉', th: 'ไก่ทอด', en: 'Fried Chicken' }, price: 59 },
+];
+
+const CATEGORIES = [
+    { id: 'cold', name: { cn: '凉菜', th: 'อาหารเย็น', en: 'Cold Dishes' } },
+    { id: 'bbq', name: { cn: '烤串', th: 'บาร์บีคิว', en: 'BBQ Skewers' } },
+    { id: 'stirfry', name: { cn: '小炒', th: 'ผัด', en: 'Stir-fry' } },
+    { id: 'main', name: { cn: '主食', th: 'อาหารจานหลัก', en: 'Main' } }
+];
+
+const I18N = {
+    shopName: { cn: '串串香 Chuan Chuan Xiang', th: 'Chuan Chuan Xiang', en: 'Chuan Chuan Xiang' },
+    wasteWarning: { cn: '杜绝浪费，适量点餐', th: 'กรุณาสั่งอาหารอย่างพอเหมาะ เพื่อลดการสูญเปล่า', en: 'Please order just enough to avoid food waste' },
+    welcome: { cn: '欢迎光临', th: 'ยินดีต้อนรับ', en: 'Welcome' },
+    selectInfo: { cn: '请选择桌号和点餐模式', th: 'โปรดเลือกโต๊ะและโหมด', en: 'Select Table & Mode' },
+    tableNum: { cn: '桌号', th: 'เบอร์โต๊ะ', en: 'Table Number' },
+    table: { cn: '桌', th: 'โต๊ะ', en: 'Table' },
+    mode: { cn: '点餐模式', th: 'โหมดการสั่งอาหาร', en: 'Ordering Mode' },
+    buffet: { cn: '自助餐', th: 'บุฟเฟต์', en: 'Buffet' },
+    alacarte: { cn: '单点', th: 'ตามสั่ง', en: 'A la carte' },
+    startOrdering: { cn: '开始点餐', th: 'เริ่มสั่งอาหาร', en: 'Start Ordering' },
+    free: { cn: '免费 (自助)', th: 'ฟรี (บุฟเฟต์)', en: 'Free (Buffet)' },
+    small: { cn: '小份', th: 'เล็ก', en: 'S' },
+    large: { cn: '大份', th: 'ใหญ่', en: 'L' },
+    viewCart: { cn: '查看购物车', th: 'ดูตะกร้า', en: 'View Cart' },
+    cartTitle: { cn: '已选菜品', th: 'รายการที่เลือก', en: 'Your Order' },
+    emptyCart: { cn: '购物车是空的', th: 'ตะกร้าว่างเปล่า', en: 'Cart is empty' },
+    submit: { cn: '确认下单', th: 'ยืนยันการสั่ง', en: 'Confirm Order' },
+    staffView: { cn: '店员后台', th: 'สำหรับพนักงาน', en: 'Staff Dashboard' },
+    back: { cn: '返回', th: 'กลับ', en: 'Back' },
+    checkout: { cn: '结账/清台', th: 'เช็คบิล/เคลียร์โต๊ะ', en: 'Checkout/Clear' },
+    empty: { cn: '空闲', th: 'ว่าง', en: 'Empty' },
+    historyOrders: { cn: '历史订单', th: 'ประวัติการสั่ง', en: 'Order History' },
+    clickToAddSize: { cn: '点击 + 选择规格', th: 'คลิก + เพื่อเลือกขนาด', en: 'Click + to select size' },
+    selectSize: { cn: '请选择规格', th: 'กรุณาเลือกขนาด', en: 'Select Size' },
+    confirm: { cn: '确认', th: 'ยืนยัน', en: 'Confirm' },
+    cancel: { cn: '取消', th: 'ยกเลิก', en: 'Cancel' },
+    dining: { cn: '就餐中', th: 'กำลังทาน', en: 'Dining' }
+};
+
+createApp({
+    setup() {
+        const lang = ref('cn');
+        const currentView = ref('setup'); 
+        const activeCategory = ref('cold');
+        const showCartModal = ref(false);
+        const showHistory = ref(false);
+        const staffSelectedTable = ref(null);
+        const staffTab = ref('tables'); 
+        const showVariantModal = ref(false);
+        const selectedItemForVariant = ref(null);
+        const tempVariantSize = ref('small');
+        const session = reactive({ tableId: null, mode: null });
+        const cart = ref([]);
+        const allOrders = reactive({});
+        let refreshInterval = null;
+
+        const loadData = () => {
+            try {
+                const savedOrders = localStorage.getItem('bbq_orders');
+                if (savedOrders) {
+                    const parsed = JSON.parse(savedOrders);
+                    Object.keys(allOrders).forEach(key => { if(!parsed[key]) delete allOrders[key]; });
+                    Object.assign(allOrders, parsed);
+                }
+            } catch(e) { console.error('Data load error', e); }
+        };
+
+        onMounted(() => {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('role') === 'staff') {
+                currentView.value = 'staff';
+                refreshInterval = setInterval(loadData, 5000);
+            }
+            loadData();
+            // 移除加载动画
+            document.getElementById('loading-screen').style.display = 'none';
+            document.getElementById('app').style.display = 'flex';
+        });
+
+        onUnmounted(() => { if (refreshInterval) clearInterval(refreshInterval); });
+
+        const t = (key) => I18N[key] ? I18N[key][lang.value] : key;
+        const switchLang = () => { const next = { cn: 'th', th: 'en', en: 'cn' }; lang.value = next[lang.value]; };
+        
+        const enterOrdering = () => {
+            loadData();
+            if (allOrders[session.tableId]) session.mode = allOrders[session.tableId].mode;
+            currentView.value = 'menu';
+        };
+
+        const getItemPrice = (item) => {
+            if (session.mode === 'alacarte') return item.price;
+            if (item.isSpecial) return item.price; 
+            return 0; 
+        };
+
+        const getVariantPrice = (item, variant) => {
+            if (session.mode === 'alacarte') return variant.price;
+            return 0; 
+        };
+
+        // --- 购物车 & 模态框逻辑 ---
+
+        const handleAddItem = (item) => {
+            if (item.variants) {
+                selectedItemForVariant.value = item;
+                tempVariantSize.value = 'small'; 
+                showVariantModal.value = true;
+            } else {
+                addToCart(item, 1);
+            }
+        };
+
+        const confirmVariantAdd = () => {
+            if (selectedItemForVariant.value) {
+                addToCart(selectedItemForVariant.value, 1, tempVariantSize.value);
+                showVariantModal.value = false;
+                selectedItemForVariant.value = null;
+            }
+        };
+
+        const addToCart = (item, qty, variantSize = null) => {
+             let key = item.id + (variantSize ? '_' + variantSize : '_default');
+             let price = variantSize ? getVariantPrice(item, item.variants.find(v => v.size === variantSize)) : getItemPrice(item);
+             const existingIdx = cart.value.findIndex(c => c.key === key);
+             if (existingIdx > -1) {
+                 cart.value[existingIdx].qty += qty;
+             } else {
+                 cart.value.push({ key: key, id: item.id, name: item.name, price: price, qty: qty, variant: variantSize });
+             }
+        };
+
+        const updateCartItemQty = (idx, delta) => {
+            cart.value[idx].qty += delta;
+            if (cart.value[idx].qty <= 0) cart.value.splice(idx, 1);
+        };
+
+        // 新增：普通商品在列表直接减少
+        const decreaseSimpleItem = (item) => {
+            if(item.variants) return; 
+            const key = item.id + '_default';
+            const idx = cart.value.findIndex(c => c.key === key);
+            if(idx !== -1) {
+                if(cart.value[idx].qty > 1) cart.value[idx].qty--;
+                else cart.value.splice(idx, 1);
+            }
+        };
+
+        // 新增：获取单个商品的总数量（用于列表显示）
+        const getItemTotalQty = (item) => {
+            return cart.value.filter(c => c.id === item.id).reduce((sum, c) => sum + c.qty, 0);
+        };
+
+        const submitOrder = () => {
+            loadData();
+            if (!allOrders[session.tableId]) allOrders[session.tableId] = { mode: session.mode, items: [] };
+            const timestamp = new Date().toLocaleTimeString();
+            cart.value.forEach(c => {
+                allOrders[session.tableId].items.push({ ...c, _uid: Date.now() + Math.random(), completed: false, time: timestamp });
+            });
+            cart.value = [];
+            showCartModal.value = false;
+            saveOrders();
+            alert(lang.value === 'cn' ? '下单成功！' : 'Order Submitted!');
+        };
+
+        const filteredItems = computed(() => MENU_DATA.filter(item => item.category === activeCategory.value));
+        const cartTotalQty = computed(() => cart.value.reduce((sum, i) => sum + i.qty, 0));
+        const cartTotalPrice = computed(() => cart.value.reduce((sum, i) => sum + (i.price * i.qty), 0));
+        const historyOrders = computed(() => session.tableId && allOrders[session.tableId] ? allOrders[session.tableId].items : []);
+
+        const getTableStatusColor = (n) => {
+            if (!allOrders[n] || allOrders[n].items.length === 0) return 'bg-white border-gray-200';
+            return allOrders[n].items.some(i => !i.completed) ? 'bg-red-50 border-red-500 text-red-700 ring-2 ring-red-200' : 'bg-green-50 border-green-500 text-green-700'; 
+        };
+        const getTableTotal = (n) => allOrders[n] ? allOrders[n].items.reduce((sum, i) => sum + (i.price * i.qty), 0) : 0;
+        const openTableDetail = (n) => staffSelectedTable.value = n;
+        const getTableOrders = (n) => allOrders[n] ? allOrders[n].items : [];
+        const getGroupedOrders = (n) => {
+            if (!allOrders[n]) return {};
+            const grouped = {};
+            allOrders[n].items.forEach(item => { const t = item.time || 'Unknown'; if (!grouped[t]) grouped[t] = []; grouped[t].push(item); });
+            return grouped;
+        };
+        const saveOrders = () => localStorage.setItem('bbq_orders', JSON.stringify(allOrders));
+        const staffDeleteSingleItem = (tableId, uid) => {
+             if (confirm('Delete?')) {
+                 const idx = allOrders[tableId].items.findIndex(i => i._uid === uid);
+                 if (idx !== -1) { allOrders[tableId].items.splice(idx, 1); saveOrders(); }
+             }
+        };
+        const clearTable = (tableId) => { if (confirm('Clear Table?')) { delete allOrders[tableId]; staffSelectedTable.value = null; saveOrders(); } };
+        const resetSystem = () => { if(confirm('Reset ALL?')) { Object.keys(allOrders).forEach(k => delete allOrders[k]); localStorage.removeItem('bbq_orders'); } };
+        
+        const kitchenStats = computed(() => {
+            const stats = {};
+            Object.keys(allOrders).forEach(tableId => {
+                allOrders[tableId].items.forEach(item => {
+                    if (item.completed) return;
+                    const key = item.id + (item.variant ? '_' + item.variant : '');
+                    if (!stats[key]) stats[key] = { name: item.name, variant: item.variant, totalQty: 0, tableBreakdown: {} };
+                    stats[key].totalQty += item.qty;
+                    stats[key].tableBreakdown[tableId] = (stats[key].tableBreakdown[tableId] || 0) + item.qty;
+                });
+            });
+            return stats;
+        });
+
+        return {
+            lang, t, switchLang, currentView, session, activeCategory, categories: CATEGORIES, filteredItems, enterOrdering, getItemPrice, getVariantPrice, 
+            cart, cartTotalQty, cartTotalPrice, updateCartItemQty, submitOrder, showCartModal, historyOrders, showHistory,
+            staffSelectedTable, getTableStatusColor, getTableTotal, openTableDetail, getTableOrders, getGroupedOrders, saveOrders, staffDeleteSingleItem, clearTable, resetSystem, staffTab, kitchenStats, loadData,
+            showVariantModal, selectedItemForVariant, tempVariantSize, handleAddItem, confirmVariantAdd, 
+            decreaseSimpleItem, getItemTotalQty
+        };
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
